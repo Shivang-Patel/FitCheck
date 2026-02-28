@@ -1,0 +1,45 @@
+services:
+  # FastAPI Backend
+  - type: web
+    name: fitcheck-backend
+    env: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn main:app -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:$PORT
+    region: oregon
+    plan: free
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: fitcheck-db
+          property: connectionString
+      - key: REKA_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: YUTORI_API_KEY
+        sync: false
+      - key: FASTINO_API_KEY
+        sync: false
+      - key: RENDER_SERVICE_NAME
+        value: fitcheck-backend
+
+  # Next.js Frontend
+  - type: web
+    name: fitcheck-frontend
+    env: node
+    rootDir: frontend
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    region: oregon
+    plan: free
+    envVars:
+      - key: NEXT_PUBLIC_API_URL
+        fromService:
+          type: web
+          name: fitcheck-backend
+          property: host
+
+databases:
+  - name: fitcheck-db
+    plan: free
