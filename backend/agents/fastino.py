@@ -25,7 +25,7 @@ async def chat_with_fastino(system_prompt: str, user_message: str) -> str:
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": user_message}
                     ],
-                    "max_tokens": 1000
+                    "max_tokens": 4096
                 }
             )
             

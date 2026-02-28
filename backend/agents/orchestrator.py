@@ -210,70 +210,67 @@ Return ONLY valid JSON.
 
 
 async def analyze_declutter(items: list[dict], user_profile: dict = None) -> dict:
-    """Identify items to sell/donate and suggest price points for EVERY item."""
+    """Identify items to sell/donate and suggest price points for EVERY item using batching."""
     if not items:
         return {"success": False, "analysis": "Your wardrobe is empty!"}
 
-    wardrobe_list = "\n".join([
-        f"[ID: {i['id']}] {i['color']} {i['category']} ({i.get('subcategory', '')}) | Style: {i['style']} | Condition: {i['condition']}"
-        for i in items
-    ])
+    system_prompt = build_system_prompt(user_profile)
+    all_results = []
+    
+    # Process in batches of 15 to avoid token limits and improve JSON reliability
+    batch_size = 15
+    for i in range(0, len(items), batch_size):
+        batch = items[i : i + batch_size]
+        
+        wardrobe_list = "\n".join([
+            f"[ID: {item['id']}] {item['color']} {item['category']} ({item.get('subcategory', '')}) | Style: {item['style']} | Condition: {item['condition']}"
+            for item in batch
+        ])
 
-    prompt = f"""You are a professional wardrobe auditor. Analyze EVERY item in this wardrobe list and provide a verdict (Keep or Sell).
-
-**Wardrobe Items:**
+        prompt = f"""You are a professional wardrobe auditor. Analyze these {len(batch)} items and provide a verdict (Keep or Sell).
+        
+**Items to Audit:**
 {wardrobe_list}
-
-**Considerations:**
-- Condition: 'worn' or 'old' are strong sell candidates.
-- Duplicates: If there are many similar items, suggest selling some.
-- Style Alignment: Does it fit a modern, cohesive wardrobe?
 
 **Output Requirements:**
 You MUST return a JSON list of objects, one for each item ID provided. Each object must have:
 1. "item_id": The exact integer ID.
-2. "analysis": A concise 1-sentence audit of the item.
+2. "analysis": A concise 1-sentence audit.
 3. "verdict": Exactly "Keep" or "Sell".
-4. "estimated_price": A realistic resale price (number) or null if donating/keeping.
+4. "estimated_price": A realistic resale price (number) or null.
 5. "reasoning": Why you gave this verdict.
 
 Return ONLY the raw JSON array.
 """
-
-    system_prompt = build_system_prompt(user_profile)
-    llm_output = await chat_with_fastino(system_prompt, prompt)
-
-    try:
-        # Extract JSON from potential markdown fluff
-        json_match = re.search(r'\[.*\]', llm_output, re.DOTALL)
-        if json_match:
-            item_analyses = json.loads(json_match.group())
-        else:
-            item_analyses = json.loads(llm_output)
+        try:
+            llm_output = await chat_with_fastino(system_prompt, prompt)
+            # Extract JSON from potential markdown fluff
+            json_match = re.search(r'\[.*\]', llm_output, re.DOTALL)
+            if json_match:
+                batch_analyses = json.loads(json_match.group())
+            else:
+                batch_analyses = json.loads(llm_output)
             
-        # Map analyses back to items to include image_url
-        item_map = {item['id']: item for item in items}
-        results = []
-        for analysis in item_analyses:
-            item_id = analysis.get("item_id")
-            if item_id in item_map:
-                res = {
-                    **analysis,
-                    "item_details": item_map[item_id]
-                }
-                results.append(res)
-        
-        return {
-            "success": True,
-            "results": results
-        }
-    except Exception as e:
-        print(f"Error parsing declutter JSON: {e}")
-        return {
-            "success": False,
-            "error": "Failed to generate structured audit",
-            "raw": llm_output
-        }
+            # Map analyses back to items to include image_url
+            item_map = {item['id']: item for item in batch}
+            for analysis in batch_analyses:
+                item_id = analysis.get("item_id")
+                if item_id in item_map:
+                    all_results.append({
+                        **analysis,
+                        "item_details": item_map[item_id]
+                    })
+        except Exception as e:
+            print(f"Error in batch {i//batch_size}: {e}")
+            continue # Try next batch if one fails
+
+    if not all_results:
+        return {"success": False, "error": "Failed to generate audit. Please try again."}
+
+    return {
+        "success": True,
+        "results": all_results
+    }
 
 
 async def chat(

@@ -634,8 +634,17 @@ function DeclutterPage() {
     setLoading(true);
     try {
       const res = await fetch(`${API_BASE}/api/declutter`, { method: "POST" });
-      setResult(await res.json());
-    } catch (e) { console.error(e); } finally { setLoading(false); }
+      const data = await res.json();
+      if (!data.success) {
+        alert(data.error || data.analysis || "Audit failed. Please try again.");
+        setResult(null);
+      } else {
+        setResult(data);
+      }
+    } catch (e) {
+      console.error(e);
+      alert("Something went wrong with the audit.");
+    } finally { setLoading(false); }
   };
 
   return (
@@ -709,11 +718,11 @@ function DeclutterPage() {
         </div>
       )}
 
-      {result && !result.results && !loading && (
+      {result && result.results && result.results.length === 0 && !loading && (
         <div className="empty-state">
           <div className="empty-icon">📂</div>
-          <h3>No items to audit</h3>
-          <p>Add some clothing to your wardrobe first!</p>
+          <h3>Your wardrobe is already perfectly curated!</h3>
+          <p>No items were suggested for removal at this time.</p>
         </div>
       )}
     </>
